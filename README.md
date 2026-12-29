@@ -28,6 +28,10 @@ Progress is always written to `localStorage` in the player's browser, so the gam
 
 If you set `DATABASE_URL` (see `.env.example`) the same data is also kept in PostgreSQL, keyed by an anonymous per-browser id, and the server copy wins when both exist. The tables are created on first use; `npm run db:push` does the same ahead of time. Without the variable the three API routes answer `503 { "offline": true }` and the client simply carries on with its local copy.
 
+## Deploying
+
+The repo carries a `vercel.json` that pins the framework preset to Next.js. That matters: the repository was first imported into Vercel when it only contained a zip file, so the project was saved as framework "Other", and with that preset Vercel only publishes the `public/` folder — the site builds green and then answers 404 on `/`. The file makes every build use the Next.js builder regardless of the dashboard setting. No environment variables are required; add `DATABASE_URL` to enable server-side saves.
+
 ## Art assets
 
 The world was designed around scanned assets that are **not part of this repository** (they are large, and some are redistributed under their own licences):
