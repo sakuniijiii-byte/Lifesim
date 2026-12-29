@@ -12,6 +12,21 @@ export type ClipSet = Record<Clip, RawClip>;
 
 const safe = (n: string) => THREE.PropertyBinding.sanitizeNodeName(n);
 
+/**
+ * World-space bounds of an object that may contain skinned meshes. A SkinnedMesh measures itself through
+ * its bone matrices, which are all zero until the skeleton has been updated once, so do that first.
+ */
+function measure(root: THREE.Object3D) {
+  root.updateMatrixWorld(true);
+  root.traverse((o) => {
+    if (o instanceof THREE.SkinnedMesh) {
+      o.skeleton.update();
+      o.computeBoundingBox();
+    }
+  });
+  return new THREE.Box3().setFromObject(root);
+}
+
 function decode(b64: string, scale: number) {
   const s = atob(b64);
   const u8 = new Uint8Array(s.length);
@@ -53,7 +68,8 @@ export class Person {
   private now: Clip | null = null;
   private jaw?: THREE.Object3D;
   private jaw0 = new THREE.Quaternion();
-  private lids: { o: THREE.Object3D; p: THREE.Vector3; d: number }[] = [];
+  /** eyelid bones: rest position and the travel that closes the lid */
+  private lids: { o: THREE.Object3D; p: THREE.Vector3; d: THREE.Vector3 }[] = [];
   private blink = 2 + Math.random() * 3;
   private t = Math.random() * 50;
   /** Set when the scanned avatar is unavailable and a jointed stand-in is used instead. */
@@ -71,6 +87,10 @@ export class Person {
     const url = `/models/people/${file}.glb`;
     let root: THREE.Object3D | null = null;
     if (clips) root = await A.gltf.loadAsync(url).then((g) => g.scene, () => null);
+    // Some library avatars name their biped Bip02; the motion data is written for Bip01.
+    root?.traverse((o) => {
+      if (o.name.startsWith("Bip02")) o.name = o.name.replace("Bip02", "Bip01");
+    });
     const bip = root?.getObjectByName("Bip01");
     if (!root || !bip || !clips) {
       A.missing.add(url);
@@ -84,28 +104,39 @@ export class Person {
       return p;
     }
     root.traverse((o) => {
-      if (o.name.startsWith("Bip02")) o.name = o.name.replace("Bip02", "Bip01");
       if (o instanceof THREE.Mesh) {
         o.castShadow = o.receiveShadow = true;
         o.frustumCulled = false;
         const m = o.material as THREE.MeshStandardMaterial;
         m.envMapIntensity = 0.9;
         if (m.map) m.map.anisotropy = 8;
-        if (m.name === "head") m.roughness = 0.56;
+        if (m.normalMap) m.normalMap.anisotropy = 4;
+        // skin: the scan's roughness map carries the detail; fall back to a fixed value without one
+        if (m.name === "head" && !m.roughnessMap) m.roughness = 0.56;
+        // hair cards, lashes and brows are alpha-tested; multisampling softens the cut edge
+        if (m.alphaTest > 0) m.alphaToCoverage = true;
       }
     });
     const scale = bip.position.y / 0.9;
-    p.height = new THREE.Box3().setFromObject(root).max.y;
+    p.height = measure(root).max.y;
     p.head = root.getObjectByName(safe("Bip01 Head"));
     p.jaw = root.getObjectByName(safe("Bip01 MJaw"));
     if (p.jaw) p.jaw0.copy(p.jaw.quaternion);
-    for (const n of ["Bip01 REyeBlinkTop", "Bip01 LEyeBlinkTop"]) {
-      const o = root.getObjectByName(safe(n));
-      if (o) p.lids.push({ o, p: o.position.clone(), d: 0 });
+    // Both lid bones of an eye are children of the head, so the vector between them is the closing direction
+    // whatever the rig's axis convention. The upper lid does most of the travel, the lower lid meets it.
+    for (const side of ["R", "L"]) {
+      const top = root.getObjectByName(safe(`Bip01 ${side}EyeBlinkTop`));
+      const bottom = root.getObjectByName(safe(`Bip01 ${side}EyeBlinkBottom`));
+      if (!top || !bottom || top.parent !== bottom.parent) continue;
+      const gap = bottom.position.clone().sub(top.position);
+      p.lids.push({ o: top, p: top.position.clone(), d: gap.clone().multiplyScalar(0.8) });
+      p.lids.push({ o: bottom, p: bottom.position.clone(), d: gap.clone().multiplyScalar(-0.15) });
     }
     p.mixer = new THREE.AnimationMixer(root);
     for (const [k, c] of Object.entries(clips) as [Clip, THREE.AnimationClip][]) {
       const clip = c.clone();
+      // drop tracks for helper bones this export does not carry (e.g. "Bip01 Footsteps")
+      clip.tracks = clip.tracks.filter((t) => !!root.getObjectByName(t.name.slice(0, t.name.indexOf("."))));
       const pos = clip.tracks.find((t) => t.name === "Bip01.position");
       if (pos) pos.values = pos.values.map((v) => v * scale) as Float32Array;
       p.acts.set(k, p.mixer.clipAction(clip));
@@ -155,7 +186,11 @@ export class Person {
       this.jaw.quaternion.copy(this.jaw0).multiply(Q.setFromAxisAngle(Z, -open));
     }
     this.blink -= dt;
-    if (this.blink < -0.13) this.blink = 1.8 + Math.random() * 4;
+    if (this.blink < -BLINK) this.blink = 1.8 + Math.random() * 4;
+    if (this.lids.length) {
+      const k = this.blink < 0 ? Math.sin((-this.blink / BLINK) * Math.PI) : 0;
+      for (const l of this.lids) l.o.position.copy(l.p).addScaledVector(l.d, k);
+    }
   }
 
   headPos(out: THREE.Vector3) {
@@ -164,6 +199,8 @@ export class Person {
 }
 const Q = new THREE.Quaternion();
 const Z = new THREE.Vector3(0, 0, 1);
+/** seconds a blink takes, closed at the midpoint */
+const BLINK = 0.16;
 
 /** Biscuit. The library dog has a skeleton but no clips, so his gait is procedural. */
 export class Dog {
@@ -188,10 +225,12 @@ export class Dog {
       if (o instanceof THREE.Mesh) {
         o.castShadow = o.receiveShadow = true;
         o.frustumCulled = false;
+        const m = o.material as THREE.MeshStandardMaterial;
+        if (m.map) m.map.anisotropy = 8;
       }
       if (o.name.startsWith("beagle_")) d.bones[o.name.slice(7)] = { o, q: o.quaternion.clone() };
     });
-    const b = new THREE.Box3().setFromObject(scene);
+    const b = measure(scene);
     scene.scale.setScalar(0.52 / Math.max(0.1, b.max.y - b.min.y));
     d.group.add(scene);
     return d;

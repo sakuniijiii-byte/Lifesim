@@ -39,11 +39,37 @@ The world was designed around scanned assets that are **not part of this reposit
 | `public/sky/{day,sunset,dusk,night}.webp` | equirectangular skies                   | Poly Haven (CC0)                |
 | `public/photos/*.webp`     | window and picture-frame photographs                    | Pexels                          |
 | `public/models/props/*.glb` | 20 scanned props (benches, barrels, lamps, a car…)     | Poly Haven (CC0), meshopt       |
-| `public/models/people/*.glb` | 12 rigged people (`Bip01` biped skeleton) + `dog.glb` (`beagle_*` bones) | Microsoft Rocketbox (MIT) |
+| `public/models/people/*.glb` | 12 rigged people (`Bip01` biped skeleton) + `dog.glb` (`beagle_*` bones) — **included**, see below | Microsoft Rocketbox (MIT) |
 
-Only the two motion-capture files (`public/models/people/anim_m.json`, `anim_f.json`) ship with the code.
+The motion-capture files (`public/models/people/anim_m.json`, `anim_f.json`) and the characters ship with the code; the surfaces, skies, photographs and props do not.
 
 **Everything still renders without them.** Each missing file is replaced at load time by a procedural stand-in of the same kind (`src/game/engine/standin-textures.ts`, `standin-models.ts`): tileable brick, plaster, slate and plank surfaces; graded skies with a sun; simple photographs; low-poly props sized to fit their slots; jointed mannequins with an idle/walk/run/talk cycle; and a dog with the bone names the gait code drives. The title screen shows how many files were substituted, and the full list is printed to the browser console. Drop the real files into the paths above and they are used automatically — no code changes needed. Full credits are in `public/CREDITS.md`.
+
+## Characters
+
+The cast is built from the [Microsoft Rocketbox avatar library](https://github.com/microsoft/Microsoft-Rocketbox) (MIT), which is what the animation data and the facial code were written for. Each avatar was chosen against the library's preview renders to fit the character the story describes:
+
+| file | role | Rocketbox avatar |
+| --- | --- | --- |
+| `walt.glb` | Walt Brannock, harbourmaster | `Gardener_Male_01` |
+| `nora.glb` | Nora Quill, the Lantern Café | `Female_Adult_14` |
+| `marcus.glb` | Marcus Bell, joiner | `Wood_Male_01` |
+| `amara.glb` | Dr. Amara Singh, Saltmere Surgery | `Medical_Female_02` |
+| `vivian.glb` | Vivian Cross, Meridian Developments | `Business_Female_04` |
+| `eli.glb` | Eli Bell, ten | `Male_Child_01` |
+| `ped1.glb` – `ped4.glb` | townspeople | `Female_Adult_07`, `Delivery_Male_01`, `Male_Adult_03`, `Female_Adult_09` |
+| `player_m.glb`, `player_f.glb` | the player | `Male_Adult_07`, `Female_Adult_04` |
+| `dog.glb` | Biscuit | `Dog_Beagle_01` |
+
+The FBX exports were converted to glTF with the following treatment (the conversion is not part of the repo, the results are):
+
+- 2048² head and 1024² body textures as WebP; the library's specular maps turned into roughness maps so skin, cloth and leather read differently under the PBR lighting
+- the normal maps re-handed from DirectX to the OpenGL convention glTF expects (checked numerically, not by eye)
+- hair, lashes and brows keep the library's opacity maps as alpha-tested, double-sided materials
+- meshes quantized and meshopt-compressed (`EXT_meshopt_compression`, `KHR_mesh_quantization`, `EXT_texture_webp`); the whole cast is about 20 MB
+- the full `Bip01` facial rig is preserved, so the jaw moves while talking and the eyelids blink
+
+`npm run check:people` loads all thirteen files through the real engine code under Node (no browser needed) and checks the rig contract, heights, blink travel and that the animations produce no NaNs. It is the test to run after touching any of these files or `src/game/engine/people.ts`.
 
 ## Layout
 
@@ -55,4 +81,5 @@ src/game/engine    three.js: engine (render loop, camera, sky, sea), world (town
                    people (avatars, dog), layout (coordinates), audio, build (asset cache),
                    standin-* (fallback art)
 src/db             Drizzle schema and the lazy, optional connection
+scripts            check-people.mts (avatar regression test)
 ```
