@@ -84,10 +84,17 @@ export class Assets {
           if (o instanceof THREE.Mesh) {
             o.castShadow = o.receiveShadow = true;
             const m = o.material as THREE.MeshStandardMaterial;
-            if (m.map) m.map.anisotropy = 4;
+            for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap]) if (t) t.anisotropy = Math.min(4, this.aniso);
+            // cut-out foliage: the MSAA target can feather the leaf edges instead of stair-stepping them
+            if (m.alphaTest > 0 && this.aniso > 2) m.alphaToCoverage = true;
             if (m.transparent) {
-              m.transparent = false;
-              m.alphaTest = 0.4;
+              // glass panes and flames: real transparency, no opaque shadow
+              o.castShadow = false;
+              m.depthWrite = false;
+              if (/flame/i.test(m.name)) {
+                m.blending = THREE.AdditiveBlending;
+                m.emissiveIntensity = 2;
+              }
             }
           }
         });

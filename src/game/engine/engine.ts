@@ -271,10 +271,11 @@ export class Engine {
       side: THREE.BackSide,
       depthWrite: false,
       fog: false,
-      uniforms: { a: { value: t[0] }, b: { value: t[1] }, c: { value: t[2] }, d: { value: t[3] }, w: { value: new THREE.Vector4(1, 0, 0, 0) }, az: { value: 0 }, u0: { value: new THREE.Vector4(SUN_U.day, SUN_U.sunset, SUN_U.dusk, 0.5) }, gain: { value: 1 } },
+      uniforms: { a: { value: t[0] }, b: { value: t[1] }, c: { value: t[2] }, d: { value: t[3] }, w: { value: new THREE.Vector4(1, 0, 0, 0) }, az: { value: 0 }, u0: { value: new THREE.Vector4(SUN_U.day, SUN_U.sunset, SUN_U.dusk, SUN_U.night) }, gain: { value: 1 } },
       vertexShader: "varying vec3 v; void main(){ v = position; vec4 p = modelViewMatrix*vec4(position,1.); gl_Position = projectionMatrix*p; gl_Position.z = gl_Position.w*0.99999; }",
       fragmentShader: `uniform sampler2D a,b,c,d; uniform vec4 w,u0; uniform float az, gain; varying vec3 v;
-        vec3 s(sampler2D t, float u, float y){ vec3 q = textureLod(t, vec2(fract(u), y), 0.).rgb; return q*(1. + 2.2*pow(max(q.r,max(q.g,q.b)),7.)); }
+        // the skies are 8-bit: only the sun and moon reach white, so push white back above 1 for bloom and the environment map
+        vec3 s(sampler2D t, float u, float y){ vec3 q = textureLod(t, vec2(fract(u), y), 0.).rgb; return q*(1. + 2.2*pow(max(q.r,max(q.g,q.b)),12.)); }
         void main(){ vec3 n = normalize(v); float u = atan(n.z,n.x)*0.15915494; float y = asin(clamp(n.y,-1.,1.))*0.31830989+0.5;
           vec3 o = vec3(0.);
           if(w.x>0.) o += w.x*s(a,u-az+u0.x,y)*1.05;
@@ -785,4 +786,6 @@ export class Engine {
   }
 }
 
-const SUN_U = { day: 0.6, sunset: 0.6, dusk: 0.6 };
+/** Where each sky texture keeps its sun (u across the equirect), and where the night sky's moon
+ * has to sit so it hangs in the direction the moonlight comes from. */
+const SUN_U = { day: 0.6, sunset: 0.6, dusk: 0.6, night: 0.233 };
